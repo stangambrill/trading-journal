@@ -1,0 +1,63 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-bg: #000000;
+  --color-card: #141414;
+  --color-card-2: #1d1d1d;
+  --color-line: #2a2a2a;
+  --color-ink: #f5f5f5;
+  --color-dim: #a8a8a8;
+  --color-faint: #8c8c8c;
+  --color-profit: #34d399;
+  --color-loss: #f87171;
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --radius-card: 12px;
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 10px 30px -10px rgb(0 0 0 / 0.9), 0 2px 6px rgb(0 0 0 / 0.6);
+  --shadow-lift: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 16px 40px -12px rgb(0 0 0 / 1), 0 4px 10px rgb(0 0 0 / 0.7);
+}
+
+@layer base {
+  html { color-scheme: dark; }
+  body { @apply bg-bg text-ink font-sans antialiased; }
+  :focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 6px; }
+  input, select, textarea { font: inherit; }
+  input[type='datetime-local']::-webkit-calendar-picker-indicator { filter: invert(1); opacity: 0.6; }
+}
+
+@layer components {
+  .card {
+    @apply bg-card rounded-card shadow-card;
+    transition: transform 150ms ease, box-shadow 150ms ease;
+  }
+  .card-hover:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); }
+  .input {
+    @apply w-full rounded-lg bg-card-2 border border-line px-3 py-2 text-sm text-ink placeholder:text-faint;
+    transition: border-color 150ms ease;
+  }
+  .input:hover { @apply border-[#3a3a3a]; }
+  .input:focus { @apply border-ink outline-none; }
+  .label { @apply block text-xs font-medium text-dim mb-1.5; }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line px-3.5 py-2 text-sm font-medium text-ink;
+    transition: background 150ms ease, border-color 150ms ease;
+  }
+  .btn:hover { @apply bg-card-2 border-[#3a3a3a]; }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-ink px-3.5 py-2 text-sm font-semibold text-black;
+    transition: background 150ms ease;
+  }
+  .btn-primary:hover { @apply bg-white; }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line px-3.5 py-2 text-sm font-medium text-loss;
+  }
+  .btn-danger:hover { @apply bg-card-2; }
+  .num { @apply font-mono tabular-nums; }
+  .page { animation: fade 150ms ease-out; }
+}
+
+@keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
