@@ -105,6 +105,68 @@ export async function importBackup(file: File) {
   })
 }
 
+/**
+ * Adds trades from a "trading-journal-trades" JSON file without touching existing data.
+ * Format: { app: 'trading-journal-trades', trades: [{ ...Trade fields, account?: 'Prop account name',
+ * screenshots?: ['file.png' | 'data:image/...'] }] }. Screenshot file names are matched against the
+ * image files picked alongside the JSON. Trades already in the journal (same workspace, instrument,
+ * entry time and price) are skipped, so importing the same file twice is safe.
+ */
+export async function addTradesFromFiles(files: File[]): Promise<{ added: number; skipped: number }> {
+  const jsons = files.filter((f) => f.name.toLowerCase().endsWith('.json'))
+  const images = new Map(files.filter((f) => f.type.startsWith('image/')).map((f) => [f.name.toLowerCase(), f]))
+  if (jsons.length !== 1) throw new Error('Pick exactly one .json trades file (plus any screenshots it names).')
+  let data: { app?: string; trades?: unknown }
+  try {
+    data = JSON.parse(await jsons[0].text())
+  } catch {
+    throw new Error('That file is not valid JSON.')
+  }
+  if (data?.app !== 'trading-journal-trades' || !Array.isArray(data.trades))
+    throw new Error('That is not a trades file. (To restore a full backup, use Import backup.)')
+
+  const accounts = await db.accounts.toArray()
+  const accountId = new Map(accounts.map((a) => [a.name.trim().toLowerCase(), a.id!]))
+  const problems: string[] = []
+  const prepared: { trade: Trade; shots: Blob[] }[] = []
+
+  // validate every trade and resolve every screenshot before writing anything
+  for (const [i, raw] of (data.trades as Record<string, unknown>[]).entries()) {
+    const n = `Trade ${i + 1}`
+    const trade = sanitizeTrade(raw)
+    if (!trade) { problems.push(`${n} is missing required fields (workspace, instrument, side, entryTime, entry, stop, contracts, exits).`); continue }
+    delete trade.id
+    trade.accountId = undefined
+    if (trade.workspace === 'prop') {
+      const name = typeof raw.account === 'string' ? raw.account.trim().toLowerCase() : ''
+      trade.accountId = accountId.get(name)
+      if (!trade.accountId) { problems.push(`${n}: no prop account named "${raw.account ?? ''}". Add it on the Accounts page first.`); continue }
+    }
+    const shots: Blob[] = []
+    for (const s of Array.isArray(raw.screenshots) ? raw.screenshots : []) {
+      if (typeof s === 'string' && s.startsWith('data:image/')) shots.push(await (await fetch(s)).blob())
+      else if (typeof s === 'string' && images.has(s.toLowerCase())) shots.push(images.get(s.toLowerCase())!)
+      else problems.push(`${n}: screenshot "${s}" was not among the selected files.`)
+    }
+    prepared.push({ trade, shots })
+  }
+  if (problems.length) throw new Error(`Nothing was added.\n${problems.join('\n')}`)
+
+  const sig = (t: Trade) => [t.workspace, t.instrument, t.entryTime, t.entry].join('|')
+  const existing = new Set((await db.trades.toArray()).map(sig))
+  let added = 0
+  await db.transaction('rw', db.trades, db.shots, async () => {
+    for (const { trade, shots } of prepared) {
+      if (existing.has(sig(trade))) continue
+      existing.add(sig(trade))
+      const id = await db.trades.add(trade)
+      await db.shots.bulkAdd(shots.map((blob) => ({ tradeId: id!, blob })))
+      added++
+    }
+  })
+  return { added, skipped: prepared.length - added }
+}
+
 export async function clearAll() {
   await db.transaction('rw', [db.trades, db.shots, db.accounts, db.settings], () =>
     Promise.all([db.trades.clear(), db.shots.clear(), db.accounts.clear(), db.settings.clear()]),

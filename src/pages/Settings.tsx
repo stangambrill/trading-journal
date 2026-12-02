@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { clearAll, db, download, exportBackup, getList, importBackup, setList, type ListKey } from '../lib/db'
+import { addTradesFromFiles, clearAll, db, download, exportBackup, getList, importBackup, setList, type ListKey } from '../lib/db'
 import { pnl, risk, rMultiple, VERDICT_LABEL } from '../lib/calc'
 import { Card } from '../ui'
 
@@ -64,8 +64,9 @@ export default function Settings() {
   const last = useLiveQuery(async () => (await db.settings.get('lastBackup'))?.value as number | undefined)
   const counts = useLiveQuery(async () => ({ trades: await db.trades.count(), shots: await db.shots.count() }))
 
-  const run = async (fn: () => Promise<void>, ok: string) => {
-    try { await fn(); setMsg({ ok: true, text: ok }) } catch (e) { setMsg({ ok: false, text: (e as Error).message }) }
+  const addRef = useRef<HTMLInputElement>(null)
+  const run = async (fn: () => Promise<void | string>, ok = '') => {
+    try { setMsg({ ok: true, text: (await fn()) || ok }) } catch (e) { setMsg({ ok: false, text: (e as Error).message }) }
   }
 
   return (
@@ -81,6 +82,7 @@ export default function Settings() {
           <button className="btn-primary" onClick={() => run(async () => download(await exportBackup(), `trading-journal-${new Date().toISOString().slice(0, 10)}.json`), 'Backup downloaded.')}>
             Export backup (.json)
           </button>
+          <button className="btn" onClick={() => addRef.current?.click()}>Add trades from file…</button>
           <button className="btn" onClick={() => fileRef.current?.click()}>Import backup…</button>
           <button className="btn" onClick={() => run(exportCsv, 'CSV downloaded.')}>Export trades (.csv)</button>
           <button className="btn-danger" onClick={() => {
@@ -93,7 +95,16 @@ export default function Settings() {
           e.target.value = ''
           if (file && confirm('Importing replaces ALL current data with the backup. Continue?')) run(() => importBackup(file), 'Backup restored.')
         }} />
-        {msg && <p role="status" className={`mt-3 text-sm ${msg.ok ? 'text-dim' : 'text-loss'}`}>{msg.text}</p>}
+        <input ref={addRef} type="file" multiple accept="application/json,.json,image/*" className="sr-only" aria-label="Trades file and screenshots" onChange={(e) => {
+          const files = [...(e.target.files ?? [])]
+          e.target.value = ''
+          if (files.length) run(async () => {
+            const r = await addTradesFromFiles(files)
+            return `Added ${r.added} trade${r.added === 1 ? '' : 's'}${r.skipped ? `, skipped ${r.skipped} already in the journal` : ''}.`
+          })
+        }} />
+        <p className="mt-3 text-xs text-faint">Add trades from file: select the .json trades file together with the screenshots it names (Ctrl+click to pick several). Existing trades are kept.</p>
+        {msg && <p role="status" className={`mt-3 whitespace-pre-line text-sm ${msg.ok ? 'text-dim' : 'text-loss'}`}>{msg.text}</p>}
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
